@@ -1810,14 +1810,14 @@
   }
  },
  "info": {
-  "description": "The contract the Go, PHP and JavaScript SDKs vendor. `docs/spec.md` is the spec of record;\n`make openapi-check` keeps this document, `docs/errors.md`, `docs/events.md` and\n`docs/sdk-surface.yaml` in step with the server.\n\nEvery authenticated request sends `Authorization: Bearer <service key>` and `X-Tenant-ID`.\nEvery response, errors included, carries `X-Request-ID`. Errors use the envelope in\n`components/schemas/Error`; `doc_url` links to the code's anchor in `docs/errors.md`.\n\nNew response fields may be added in a minor release: clients ignore fields they do not know.\n",
+  "description": "Call this API from server code. Every authenticated request sends\n`Authorization: Bearer <service key>` and `X-Tenant-ID`; the health probes and the two local\nmedia routes take no key. Start with `POST /reviews`, naming the entity by `entity_type` and\n`external_id` (not `entity_id`), which creates it on first use. To attach images and videos,\nreserve a slot with `POST /reviews/{review_id}/media`, PUT the bytes to the returned\n`upload.url` with a separate HTTP client that sends only `upload.headers` and an explicit\n`Content-Length` (never `Authorization` or `X-Tenant-ID`: on S3 the URL belongs to the\nbucket), then call `complete` with the API client.\n\nEvery response, errors included, carries `X-Request-ID`. Errors use the envelope in\n`components/schemas/Error`; `doc_url` links to the code's anchor in `docs/errors.md`. The\nreadiness probe's 503 returns its `data` object instead of the envelope.\n\nNew response fields may be added in a minor release: clients ignore fields they do not know.\n\nFor maintainers: this is the contract the Go, PHP and JavaScript SDKs vendor. `docs/spec.md`\nis the spec of record; `make openapi-check` keeps this document, `docs/errors.md`,\n`docs/events.md` and `docs/sdk-surface.yaml` in step with the server.\n",
   "license": {
    "identifier": "Apache-2.0",
    "name": "Apache-2.0"
   },
   "summary": "Reviews, ratings and review media for any external entity.",
   "title": "Octoreview API",
-  "version": "1.0.0"
+  "version": "1.2.0"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -4052,31 +4052,40 @@
  ],
  "tags": [
   {
-   "name": "health"
-  },
-  {
-   "name": "entities"
-  },
-  {
-   "name": "ratings"
-  },
-  {
-   "name": "settings"
-  },
-  {
+   "description": "Create, list, edit and moderate reviews; one active review per author and entity, or per order or booking with `source_ref`.",
    "name": "reviews"
   },
   {
-   "name": "revisions"
-  },
-  {
+   "description": "Attach images and videos to a review: reserve, upload, complete, moderate.",
    "name": "media"
   },
   {
+   "description": "Rating summaries (count, average, 1-5 histogram) of published reviews.",
+   "name": "ratings"
+  },
+  {
+   "description": "The reviewed things, keyed by `entity_type` and `external_id`, with their media policy overrides.",
+   "name": "entities"
+  },
+  {
+   "description": "Per-application defaults (null inherits the server default) and storage usage.",
+   "name": "settings"
+  },
+  {
+   "description": "Edits to a published review that wait for moderation.",
+   "name": "revisions"
+  },
+  {
+   "description": "Redact an author's reviews on request.",
    "name": "privacy"
   },
   {
+   "description": "Audit log rows, newest first.",
    "name": "audit"
+  },
+  {
+   "description": "Liveness and readiness probes; no key.",
+   "name": "health"
   }
  ]
 }
