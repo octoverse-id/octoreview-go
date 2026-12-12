@@ -14,6 +14,13 @@ Releases of octoreview-go are cut from `main` through a dedicated PR and publish
   force-pushing a `v*` tag, admins included. Only repo admins can delete a wrong tag
   (`release tags: deletion is admin-only`), and the version is then re-cut, not re-used.
 - `make release-check` must pass on the release commit.
+- Before the tag exists, never ask proxy.golang.org for the version itself: no
+  `go list -m github.com/octoverse-id/octoreview-go@vX.Y.Z`, no `go get …@vX.Y.Z`, no
+  `/@v/vX.Y.Z.info`. The proxy caches the not-found for up to 30 minutes, and the publish run
+  then waits that long (the first `v0.2.0` run failed this way, before the wait existed). To show
+  a version is unpublished, read the version list
+  (`https://proxy.golang.org/github.com/octoverse-id/octoreview-go/@v/list`) or
+  `git ls-remote --tags origin`.
 
 ## Steps
 
@@ -27,7 +34,9 @@ Releases of octoreview-go are cut from `main` through a dedicated PR and publish
    that disagree with the tag (`scripts/version-check.sh`) and a commit that is not the release
    merge (`scripts/check-release-merge.sh`). It makes proxy.golang.org fetch the tag
    (`go mod download`, which also checks the checksum database) and creates the GitHub release
-   from the CHANGELOG section (`scripts/release-notes.sh`), marked pre-release for `-rc.N`.
+   from the CHANGELOG section (`scripts/release-notes.sh`), marked pre-release for `-rc.N`. The
+   fetch retries for up to 35 minutes: every 30 seconds for 3 minutes, then every 2 minutes.
+   That outlasts the proxy's cache of a not-found, which lasts up to 30 minutes.
 5. A failed run is re-run from the Actions tab, never re-tagged. If the tag itself is wrong, the
    version is burned and the next one is cut: a module version, once fetched, is cached by the
    proxy and recorded in the checksum database for good.
