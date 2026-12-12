@@ -7,9 +7,9 @@ multi-tenant review and rating service with image and video review media.
 go get github.com/octoverse-id/octoreview-go
 ```
 
-Dependency-free (`net/http` only), Go 1.24 or newer. `v0.1.0` works with the server's
-`1.2.0`, `1.0.0`, `1.0.0-rc.3` and `1.0.0-rc.4` ([`docs/versioning.md`](docs/versioning.md)).
-`Ratings.Aggregate` (unreleased) needs server `1.3.0` or newer.
+Dependency-free (`net/http` only), Go 1.24 or newer. `v0.2.0` works with the server's
+`1.3.0`; its `Ratings.Aggregate` needs `1.3.0` or newer. `v0.1.0` works with `1.2.0`, `1.0.0`,
+`1.0.0-rc.3` and `1.0.0-rc.4` ([`docs/versioning.md`](docs/versioning.md)).
 
 ## Usage
 

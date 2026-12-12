@@ -17,6 +17,7 @@ the directive moves only when the older of them no longer covers it, in a minor 
 | SDK | Server contract |
 | --- | --- |
 | unreleased (`main`) | `docs/openapi.yaml` at the commit in `testdata/contract/SOURCE` (server `1.3.0`); `Ratings.Aggregate` needs server `1.3.0` or newer |
+| `0.2.0` | server `1.3.0` (`docs/openapi.yaml` at `13a32f9`); `Ratings.Aggregate` needs server `1.3.0` or newer |
 | `0.1.0` | server `1.0.0-rc.3` (`docs/openapi.yaml` at `20aca25`); its integration suite also passes against `1.0.0-rc.4`, `1.0.0` and `1.2.0` |
 
 ## The server image CI runs against
