@@ -79,6 +79,31 @@ type EntityRating struct {
 	EntityID string `json:"entity_id"`
 }
 
+// RatingAggregate is the namespace rating aggregate: one rating summary over every entity of a
+// namespace (a store, say), from its published reviews. Each review weighs the same, so
+// RatingAverage is not the mean of the entities' averages. Inactive entities count; global ones
+// never do.
+type RatingAggregate struct {
+	ResponseMeta
+	RatingSummary
+	NamespaceType string `json:"namespace_type"`
+	NamespaceID   string `json:"namespace_id"`
+	// EntityType is the call's filter; nil when every entity type counts.
+	EntityType       *string `json:"entity_type"`
+	EntityCount      int     `json:"entity_count"`
+	RatedEntityCount int     `json:"rated_entity_count"`
+	// Groups has one entry per entity type, in codepoint order; nil unless the call set GroupBy.
+	Groups []RatingAggregateGroup `json:"groups"`
+}
+
+// RatingAggregateGroup is one entity type's share of a [RatingAggregate].
+type RatingAggregateGroup struct {
+	RatingSummary
+	EntityType       string `json:"entity_type"`
+	EntityCount      int    `json:"entity_count"`
+	RatedEntityCount int    `json:"rated_entity_count"`
+}
+
 // BatchRating is one external id's summary in a ratings query; EntityID is nil when the entity
 // does not exist yet (all zeros).
 type BatchRating struct {

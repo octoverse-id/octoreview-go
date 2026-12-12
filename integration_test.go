@@ -156,6 +156,34 @@ func TestIntegrationTheMainFlows(t *testing.T) {
 	if _, err := client.Ratings.ForEntity(ctx, entity.ID, WithIfNoneMatch(forEntity.ETag)); !errors.Is(err, ErrNotModified) {
 		t.Fatalf("a conditional rating read: %v", err)
 	}
+	// The namespace rating aggregate (server 1.3.0) over a store of its own: two products and a
+	// service, written and read through a per-call namespace. The grouped read comes first, so the
+	// recorded fixture carries groups.
+	store := InNamespace("store", run)
+	for _, r := range []struct {
+		entityType, externalID string
+		rating                 int
+		verified               bool
+	}{{"product", "sku-1", 5, true}, {"product", "sku-2", 4, false}, {"service", "delivery", 2, true}} {
+		must(client.Reviews.Create(ctx, CreateReviewParams{EntityType: r.entityType, ExternalID: r.externalID,
+			AuthorID: run + "-store", Rating: r.rating, IsVerifiedPurchase: Ptr(r.verified)}, store))
+	}
+	grouped := must(client.Ratings.Aggregate(ctx, AggregateRatingsParams{GroupBy: GroupByEntityType}, store))
+	if grouped.RatingCount != 3 || grouped.RatingAverage == nil || *grouped.RatingAverage != 3.67 ||
+		grouped.VerifiedReviewCount != 2 || grouped.NamespaceID != run || len(grouped.Groups) != 2 ||
+		grouped.Groups[0].EntityType != "product" || grouped.Groups[0].RatingCount != 2 || *grouped.Groups[0].RatingAverage != 4.5 ||
+		grouped.Groups[1].EntityType != "service" || grouped.Groups[1].RatingCount != 1 || *grouped.Groups[1].RatingAverage != 2 {
+		t.Fatalf("the grouped store aggregate %+v", grouped)
+	}
+	products := must(client.Ratings.Aggregate(ctx, AggregateRatingsParams{EntityType: "product"}, store))
+	if products.RatingCount != 2 || products.RatingAverage == nil || *products.RatingAverage != 4.5 ||
+		products.EntityType == nil || *products.EntityType != "product" || products.Groups != nil || products.ETag == "" {
+		t.Fatalf("the store's product aggregate %+v", products)
+	}
+	if _, err := client.Ratings.Aggregate(ctx, AggregateRatingsParams{EntityType: "product"}, store, WithIfNoneMatch(products.ETag)); !errors.Is(err, ErrNotModified) {
+		t.Fatalf("a conditional aggregate read: %v", err)
+	}
+
 	listed := must(client.Reviews.List(ctx, ListReviewsParams{EntityID: entity.ID, HasMedia: Ptr(true)}))
 	if listed.Pagination.Count != 1 || len(listed.Data[0].Media) != 2 {
 		t.Fatalf("list %+v", listed)

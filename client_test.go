@@ -326,3 +326,122 @@ func TestAnEmptyMetadataMapIsSentToClearIt(t *testing.T) {
 		t.Fatalf("an unset map must be omitted, got %s", raw)
 	}
 }
+
+const aggregateBody = `{"data": {"namespace_type": "store", "namespace_id": "s-1", "entity_type": null,
+	"entity_count": 3, "rated_entity_count": 3, "rating_count": 3, "rating_average": 3.67,
+	"histogram": {"1": 0, "2": 1, "3": 0, "4": 1, "5": 1}, "histogram_percent": {"1": 0.0, "2": 33.3, "3": 0.0, "4": 33.3, "5": 33.3},
+	"verified_review_count": 2, "groups": [
+	{"entity_type": "product", "entity_count": 2, "rated_entity_count": 2, "rating_count": 2, "rating_average": 4.5,
+	 "histogram": {"1": 0, "2": 0, "3": 0, "4": 1, "5": 1}, "histogram_percent": {"1": 0.0, "2": 0.0, "3": 0.0, "4": 50.0, "5": 50.0}, "verified_review_count": 1},
+	{"entity_type": "service", "entity_count": 1, "rated_entity_count": 1, "rating_count": 1, "rating_average": 2.0,
+	 "histogram": {"1": 0, "2": 1, "3": 0, "4": 0, "5": 0}, "histogram_percent": {"1": 0.0, "2": 100.0, "3": 0.0, "4": 0.0, "5": 0.0}, "verified_review_count": 1}]}}`
+
+func TestRatingAggregateReadsANamespace(t *testing.T) {
+	s := &script{steps: []func(*http.Request) (*http.Response, error){
+		answer(200, aggregateBody, "ETag", `"a1"`, "X-Request-ID", "req-a"),
+		answer(304, ``),
+	}}
+	client, _ := newTestClient(t, s)
+	ctx := context.Background()
+	store := InNamespace("store", "s-1")
+	agg, err := client.Ratings.Aggregate(ctx, AggregateRatingsParams{GroupBy: GroupByEntityType}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := s.reqs[0]
+	if req.Method != http.MethodGet || req.URL.Path != "/api/v1/entities/ratings/aggregate" ||
+		req.URL.RawQuery != "application_id=app-t&group_by=entity_type" ||
+		req.Header.Get("X-Namespace-Type") != "store" || req.Header.Get("X-Namespace-ID") != "s-1" {
+		t.Fatalf("sent %s %s?%s with namespace %q/%q", req.Method, req.URL.Path, req.URL.RawQuery,
+			req.Header.Get("X-Namespace-Type"), req.Header.Get("X-Namespace-ID"))
+	}
+	if agg.ETag != `"a1"` || agg.RequestID != "req-a" || agg.NamespaceID != "s-1" || agg.EntityType != nil ||
+		agg.RatingCount != 3 || agg.RatingAverage == nil || *agg.RatingAverage != 3.67 || agg.VerifiedReviewCount != 2 ||
+		len(agg.Groups) != 2 || agg.Groups[0].EntityType != "product" || agg.Groups[0].EntityCount != 2 ||
+		*agg.Groups[0].RatingAverage != 4.5 || agg.Groups[1].Histogram["2"] != 1 {
+		t.Fatalf("decoded %+v", agg)
+	}
+	_, err = client.Ratings.Aggregate(ctx, AggregateRatingsParams{EntityType: "product"}, store, WithIfNoneMatch(agg.ETag))
+	if !errors.Is(err, ErrNotModified) || s.reqs[1].Header.Get("If-None-Match") != `"a1"` ||
+		s.reqs[1].URL.RawQuery != "application_id=app-t&entity_type=product" {
+		t.Fatalf("conditional read: %v, query %q", err, s.reqs[1].URL.RawQuery)
+	}
+}
+
+func TestRatingAggregateNeedsANamespace(t *testing.T) {
+	s := &script{steps: []func(*http.Request) (*http.Response, error){answer(200, aggregateBody)}}
+	ctx := context.Background()
+	plain, _ := newTestClient(t, s)
+	scoped, _ := newTestClient(t, s, WithNamespace("store", "s-1"))
+	for name, call := range map[string]func() error{
+		"no namespace": func() error { _, err := plain.Ratings.Aggregate(ctx, AggregateRatingsParams{}); return err },
+		"global scope": func() error {
+			_, err := scoped.Ratings.Aggregate(ctx, AggregateRatingsParams{}, InGlobalScope())
+			return err
+		},
+		"empty id": func() error {
+			_, err := plain.Ratings.Aggregate(ctx, AggregateRatingsParams{}, InNamespace("store", ""))
+			return err
+		},
+	} {
+		err := call()
+		if err == nil || err.Error() != "octoreview: Ratings.Aggregate needs a namespace; set WithNamespace on the client or pass InNamespace per call" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := scoped.Ratings.Aggregate(ctx, AggregateRatingsParams{GroupBy: "namespace_id"}); err == nil ||
+		!strings.Contains(err.Error(), `takes GroupBy "entity_type" only, not "namespace_id"`) {
+		t.Errorf("an unknown GroupBy: %v", err)
+	}
+	if len(s.reqs) != 0 {
+		t.Fatalf("%d requests were sent", len(s.reqs))
+	}
+	// The client's namespace serves when the call names none.
+	if _, err := scoped.Ratings.Aggregate(ctx, AggregateRatingsParams{}); err != nil || s.reqs[0].Header.Get("X-Namespace-ID") != "s-1" {
+		t.Fatalf("the client's namespace: %v", err)
+	}
+}
+
+func TestAnOlderServersMissingRouteSaysWhichServerItNeeds(t *testing.T) {
+	const hint = "; getRatingAggregate needs octoreview server >= 1.3.0; this server has no such route"
+	routeMissing := `{"error": {"code": "not_found", "message": "Not found.", "details": {}, "request_id": "r-1", "doc_url": "u", "retryable": false}}`
+	withDetails := `{"error": {"code": "not_found", "message": "Not found.", "details": {"resource": "entity"}, "request_id": "r-2", "doc_url": "u", "retryable": false}}`
+	ctx := context.Background()
+	store := InNamespace("store", "s-1")
+	for _, tc := range []struct {
+		name, body string
+		hinted     bool
+		call       func(*Client) error
+	}{
+		{"route-level not_found", routeMissing, true, func(c *Client) error {
+			_, err := c.Ratings.Aggregate(ctx, AggregateRatingsParams{}, store)
+			return err
+		}},
+		{"a DEBUG server's HTML page", "<html>Page not found</html>", true, func(c *Client) error {
+			_, err := c.Ratings.Aggregate(ctx, AggregateRatingsParams{}, store)
+			return err
+		}},
+		{"a 404 with details", withDetails, false, func(c *Client) error {
+			_, err := c.Ratings.Aggregate(ctx, AggregateRatingsParams{}, store)
+			return err
+		}},
+		{"another operation", routeMissing, false, func(c *Client) error { _, err := c.Entities.Get(ctx, "e-1"); return err }},
+	} {
+		client, _ := newTestClient(t, &script{steps: []func(*http.Request) (*http.Response, error){answer(404, tc.body)}})
+		apiErr, ok := AsAPIError(tc.call(client))
+		if !ok || apiErr.Status != 404 || strings.HasSuffix(apiErr.Message, hint) != tc.hinted {
+			t.Errorf("%s: %+v", tc.name, apiErr)
+		}
+	}
+}
+
+func TestAQueryTimeoutIsRetriedThenReturned(t *testing.T) {
+	timeout := `{"error": {"code": "query_timeout", "message": "The aggregate took too long; narrow it with entity_type.", "details": {}, "request_id": "r-t", "doc_url": "u", "retryable": true}}`
+	s := &script{steps: []func(*http.Request) (*http.Response, error){answer(503, timeout)}}
+	client, slept := newTestClient(t, s, WithNamespace("store", "s-1"))
+	_, err := client.Ratings.Aggregate(context.Background(), AggregateRatingsParams{})
+	apiErr, ok := AsAPIError(err)
+	if !IsCode(err, CodeQueryTimeout) || !ok || !apiErr.Retryable || len(s.reqs) != 3 || len(*slept) != 2 {
+		t.Fatalf("err %v after %d requests", err, len(s.reqs))
+	}
+}

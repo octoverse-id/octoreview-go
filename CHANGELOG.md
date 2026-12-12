@@ -7,12 +7,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Ratings.Aggregate(ctx, AggregateRatingsParams{EntityType, GroupBy}, ...CallOption)`, the
+  namespace rating aggregate (#31): one rating summary over every entity of a namespace, such as
+  a store, optionally for one entity type or split by type (`GroupBy: GroupByEntityType`). It
+  returns `*RatingAggregate`, with `RatingAggregateGroup` items in `Groups`. **Needs server
+  `1.3.0` or newer.** An older server's 404 says so in the error message. It needs a namespace,
+  on the client (`WithNamespace`) or per call (`InNamespace`); without one, or with
+  `InGlobalScope`, it returns an error and sends nothing. It supports `WithIfNoneMatch`, and the
+  README shows a 60-second cache keyed by every input.
+- `CodeQueryTimeout` (`query_timeout`, 503, retryable): the server stopped a slow aggregate.
+
 ### Changed
 
-- The integration suite runs against the server's `1.2.0` image (`SERVER_IMAGE`), and the
-  vendored contract and fixtures come from its release merge (`fcbb344`). Since `1.0.0-rc.4` the
+- The integration suite runs against the server's `1.3.0` image (`SERVER_IMAGE`), and the
+  vendored contract and fixtures come from its release merge (`13a32f9`). Since `1.0.0-rc.4` the
   server sends an `ETag`, and a 304 on `If-None-Match`, on review list and detail and the rating
   summary; the suite makes a conditional rating read and expects the 304 (`ErrNotModified`).
+  The contract gate also checks the SDK's namespace lists against `requires_namespace` in the
+  surface file and the namespace headers in the OpenAPI document.
 
 ## [0.1.0] - 2026-11-25
 

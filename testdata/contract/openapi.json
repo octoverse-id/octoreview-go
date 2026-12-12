@@ -888,7 +888,8 @@
      "internal_error",
      "storage_unavailable",
      "storage_credentials_expiring",
-     "too_many_completions"
+     "too_many_completions",
+     "query_timeout"
     ],
     "type": "string"
    },
@@ -1336,6 +1337,124 @@
      "limit",
      "offset",
      "count"
+    ],
+    "type": "object"
+   },
+   "RatingAggregate": {
+    "description": "A rating summary for a whole namespace: the rating summary fields plus counts. The average\nweighs every published review the same.\n",
+    "properties": {
+     "entity_count": {
+      "description": "Entities in scope (registered or reviewed); not the catalog size.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "entity_type": {
+      "description": "The `entity_type` filter, or null.",
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "groups": {
+      "description": "Null without `group_by`; with `group_by=entity_type`, one item per entity type in\ncodepoint order (empty for an empty scope).\n",
+      "items": {
+       "$ref": "#/components/schemas/RatingAggregateGroup"
+      },
+      "maxItems": 100,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "histogram": {
+      "$ref": "#/components/schemas/Histogram"
+     },
+     "histogram_percent": {
+      "$ref": "#/components/schemas/HistogramPercent"
+     },
+     "namespace_id": {
+      "type": "string"
+     },
+     "namespace_type": {
+      "type": "string"
+     },
+     "rated_entity_count": {
+      "description": "Entities with at least one published review.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "rating_average": {
+      "$ref": "#/components/schemas/RatingAverage"
+     },
+     "rating_count": {
+      "description": "Published reviews.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "verified_review_count": {
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "namespace_type",
+     "namespace_id",
+     "entity_type",
+     "entity_count",
+     "rated_entity_count",
+     "rating_count",
+     "rating_average",
+     "histogram",
+     "histogram_percent",
+     "verified_review_count",
+     "groups"
+    ],
+    "type": "object"
+   },
+   "RatingAggregateGroup": {
+    "description": "The aggregate of one entity type in the namespace.",
+    "properties": {
+     "entity_count": {
+      "description": "Entities in scope (registered or reviewed); not the catalog size.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "entity_type": {
+      "type": "string"
+     },
+     "histogram": {
+      "$ref": "#/components/schemas/Histogram"
+     },
+     "histogram_percent": {
+      "$ref": "#/components/schemas/HistogramPercent"
+     },
+     "rated_entity_count": {
+      "description": "Entities with at least one published review.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "rating_average": {
+      "$ref": "#/components/schemas/RatingAverage"
+     },
+     "rating_count": {
+      "description": "Published reviews.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "verified_review_count": {
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entity_type",
+     "entity_count",
+     "rated_entity_count",
+     "rating_count",
+     "rating_average",
+     "histogram",
+     "histogram_percent",
+     "verified_review_count"
     ],
     "type": "object"
    },
@@ -1817,7 +1936,7 @@
   },
   "summary": "Reviews, ratings and review media for any external entity.",
   "title": "Octoreview API",
-  "version": "1.2.0"
+  "version": "1.3.0"
  },
  "openapi": "3.1.0",
  "paths": {
@@ -2281,6 +2400,271 @@
     "summary": "Find one entity by its external key.",
     "tags": [
      "entities"
+    ]
+   }
+  },
+  "/entities/ratings/aggregate": {
+   "get": {
+    "description": "Sums the published reviews of every entity in the request's namespace (for example a\nstore), optionally filtered to one `entity_type` or split by `entity_type`. Each review\nweighs the same; inactive entities count; global entities never do. Both namespace\nheaders are required, `include_global` is refused, and an unknown namespace answers zeros.\nNeeds `entities:read`. Sends an `ETag` (304 on `If-None-Match`) and\n`Cache-Control: private, max-age=60`; cache it per request scope (spec 5.1). On\nPostgreSQL a query past `OCTOREVIEW_AGGREGATE_TIMEOUT_MS` answers 503 `query_timeout`.\n",
+    "operationId": "getRatingAggregate",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/TenantId"
+     },
+     {
+      "description": "The namespace to aggregate, for example `store`. `global` is reserved.",
+      "in": "header",
+      "name": "X-Namespace-Type",
+      "required": true,
+      "schema": {
+       "maxLength": 100,
+       "minLength": 1,
+       "type": "string"
+      }
+     },
+     {
+      "description": "The namespace id, for example a store id.",
+      "in": "header",
+      "name": "X-Namespace-ID",
+      "required": true,
+      "schema": {
+       "maxLength": 100,
+       "minLength": 1,
+       "type": "string"
+      }
+     },
+     {
+      "description": "The application the namespace belongs to.",
+      "in": "query",
+      "name": "application_id",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ScopeId"
+      }
+     },
+     {
+      "description": "One entity type to aggregate (for a storefront, `product`); a repeated key or a comma\nis a 400. A type with no entities answers zeros with the type echoed.\n",
+      "in": "query",
+      "name": "entity_type",
+      "schema": {
+       "pattern": "^[a-z0-9][a-z0-9_.-]{0,99}$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "`entity_type` splits the aggregate into `groups` (at most 100).",
+      "in": "query",
+      "name": "group_by",
+      "schema": {
+       "enum": [
+        "entity_type"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/IfNoneMatch"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "grouped": {
+          "summary": "`group_by=entity_type`: the total and one group per type",
+          "value": {
+           "data": {
+            "entity_count": 3,
+            "entity_type": null,
+            "groups": [
+             {
+              "entity_count": 2,
+              "entity_type": "product",
+              "histogram": {
+               "1": 0,
+               "2": 0,
+               "3": 1,
+               "4": 1,
+               "5": 1
+              },
+              "histogram_percent": {
+               "1": 0.0,
+               "2": 0.0,
+               "3": 33.3,
+               "4": 33.3,
+               "5": 33.3
+              },
+              "rated_entity_count": 2,
+              "rating_average": 4.0,
+              "rating_count": 3,
+              "verified_review_count": 0
+             },
+             {
+              "entity_count": 1,
+              "entity_type": "service",
+              "histogram": {
+               "1": 1,
+               "2": 0,
+               "3": 0,
+               "4": 0,
+               "5": 0
+              },
+              "histogram_percent": {
+               "1": 100.0,
+               "2": 0.0,
+               "3": 0.0,
+               "4": 0.0,
+               "5": 0.0
+              },
+              "rated_entity_count": 1,
+              "rating_average": 1.0,
+              "rating_count": 1,
+              "verified_review_count": 0
+             }
+            ],
+            "histogram": {
+             "1": 1,
+             "2": 0,
+             "3": 1,
+             "4": 1,
+             "5": 1
+            },
+            "histogram_percent": {
+             "1": 25.0,
+             "2": 0.0,
+             "3": 25.0,
+             "4": 25.0,
+             "5": 25.0
+            },
+            "namespace_id": "toko-a",
+            "namespace_type": "store",
+            "rated_entity_count": 3,
+            "rating_average": 3.25,
+            "rating_count": 4,
+            "verified_review_count": 0
+           }
+          }
+         },
+         "products": {
+          "summary": "`entity_type=product`: the store's average product rating",
+          "value": {
+           "data": {
+            "entity_count": 2,
+            "entity_type": "product",
+            "groups": null,
+            "histogram": {
+             "1": 0,
+             "2": 0,
+             "3": 1,
+             "4": 1,
+             "5": 1
+            },
+            "histogram_percent": {
+             "1": 0.0,
+             "2": 0.0,
+             "3": 33.3,
+             "4": 33.3,
+             "5": 33.3
+            },
+            "namespace_id": "toko-a",
+            "namespace_type": "store",
+            "rated_entity_count": 2,
+            "rating_average": 4.0,
+            "rating_count": 3,
+            "verified_review_count": 0
+           }
+          }
+         }
+        },
+        "schema": {
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/RatingAggregate"
+          }
+         },
+         "required": [
+          "data"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The aggregate.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheControl"
+       },
+       "ETag": {
+        "$ref": "#/components/headers/ETag"
+       }
+      }
+     },
+     "304": {
+      "$ref": "#/components/responses/NotModified"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "examples": {
+         "missingNamespace": {
+          "summary": "No namespace headers",
+          "value": {
+           "error": {
+            "code": "validation_error",
+            "details": {
+             "fields": {
+              "X-Namespace-ID": [
+               "Required for this endpoint."
+              ],
+              "X-Namespace-Type": [
+               "Required for this endpoint."
+              ]
+             }
+            },
+            "doc_url": "https://github.com/octoverse-id/octoreview/blob/main/docs/errors.md#validation_error",
+            "message": "Send X-Namespace-Type and X-Namespace-ID: this endpoint covers one namespace.",
+            "request_id": "req_4f6c2a9b0d1e4c3f8a7b6c5d4e3f2a1b",
+            "retryable": false
+           }
+          }
+         }
+        },
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "`validation_error`: a missing or blank namespace header, `include_global`, more than one\n`entity_type`, a `group_by` other than `entity_type`, or more than 100 entity types to\ngroup; `invalid_namespace`: an over-long namespace or the reserved type `global`.\n"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "`query_timeout`: PostgreSQL cancelled the aggregate at the statement timeout.",
+      "headers": {
+       "Retry-After": {
+        "$ref": "#/components/headers/RetryAfter"
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "summary": "The namespace rating aggregate: one summary for every entity in a namespace.",
+    "tags": [
+     "ratings"
     ]
    }
   },

@@ -61,6 +61,12 @@ func TestEveryFixtureDecodesWithRealValues(t *testing.T) {
 			rows := decodeFixture[[]BatchRating](t, "queryRatings")
 			check(t, "queryRatings", len(rows) > 0 && rows[0].ExternalID != "" && rows[0].RatingCount > 0)
 		},
+		"getRatingAggregate": func() {
+			r := decodeFixture[RatingAggregate](t, "getRatingAggregate")
+			check(t, "getRatingAggregate", r.NamespaceType != "" && r.NamespaceID != "" && r.EntityCount > 0 && r.RatedEntityCount > 0 &&
+				r.RatingCount > 0 && r.RatingAverage != nil && r.HistogramPercent != nil &&
+				len(r.Groups) > 0 && r.Groups[0].EntityType != "" && r.Groups[0].EntityCount > 0 && r.Groups[0].RatingCount > 0)
+		},
 		"getApplicationSettings": func() {
 			s := decodeFixture[ApplicationSettings](t, "getApplicationSettings")
 			check(t, "getApplicationSettings", s.TenantID != "" && s.ApplicationID != "")

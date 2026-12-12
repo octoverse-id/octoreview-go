@@ -30,12 +30,14 @@ type openAPI struct {
 
 type surfaceFile struct {
 	Operations []struct {
-		Operation string   `json:"operation"`
-		Go        string   `json:"go"`
-		Retry     string   `json:"retry"`
-		SDK       string   `json:"sdk"`
-		Required  []string `json:"required"`
-		Optional  []string `json:"optional"`
+		Operation string `json:"operation"`
+		Go        string `json:"go"`
+		Retry     string `json:"retry"`
+		SDK       string `json:"sdk"`
+		// RequiresNamespace marks an operation the server refuses without namespace headers.
+		RequiresNamespace bool     `json:"requires_namespace"`
+		Required          []string `json:"required"`
+		Optional          []string `json:"optional"`
 	} `json:"operations"`
 	Helpers []struct {
 		Name string `json:"name"`
@@ -191,6 +193,31 @@ func TestEveryOperationMatchesTheSurface(t *testing.T) {
 // pendingHelpers are surface helpers not implemented yet (none since uploads and webhooks).
 var pendingHelpers = map[string]bool{}
 
+// The SDK's two namespace lists cannot drift: requiresNamespace is exactly the surface's
+// requires_namespace operations, and noNamespace exactly the operations whose OpenAPI entry
+// declares no namespace headers.
+func TestNamespaceListsMatchTheContract(t *testing.T) {
+	surface := loadJSON[surfaceFile](t, "sdk-surface.json")
+	for _, s := range surface.Operations {
+		if s.SDK != "none" && s.RequiresNamespace != requiresNamespace[s.Operation] {
+			t.Errorf("%s: requires_namespace is %v in the surface, %v in requiresNamespace", s.Operation, s.RequiresNamespace, requiresNamespace[s.Operation])
+		}
+	}
+	for id := range requiresNamespace {
+		if _, ok := operationByID(id); !ok {
+			t.Errorf("requiresNamespace names %s, which is not an operation", id)
+		}
+	}
+	api := contractOperations(t)
+	for _, op := range operations {
+		declared := api[op.Method+" "+op.Path].HeaderList
+		without := !declared["x-namespace-type"] && !declared["x-namespace-id"]
+		if without != noNamespace[op.ID] {
+			t.Errorf("%s: openapi.json declares namespace headers %v, noNamespace says %v", op.ID, !without, !noNamespace[op.ID])
+		}
+	}
+}
+
 func TestEverySurfaceMethodExists(t *testing.T) {
 	client, _ := New("https://reviews.example.com", "ocr_test", "t")
 	surface := loadJSON[surfaceFile](t, "sdk-surface.json")
@@ -296,6 +323,10 @@ func everyCall(ctx context.Context, c *Client) map[string]func() error {
 		},
 		"deactivateEntity": func() error { _, err := c.Entities.Deactivate(ctx, "entity_id-6"); return err },
 		"getEntityRating":  func() error { _, err := c.Ratings.ForEntity(ctx, "entity_id-7", IncludeGlobal()); return err },
+		"getRatingAggregate": func() error {
+			_, err := c.Ratings.Aggregate(ctx, AggregateRatingsParams{EntityType: "entity_type-30", GroupBy: GroupByEntityType})
+			return err
+		},
 		"queryRatings": func() error {
 			_, err := c.Ratings.Query(ctx, QueryRatingsParams{EntityType: "entity_type-8", ExternalIDs: []string{"a", "b"}}, IncludeGlobal())
 			return err

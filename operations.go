@@ -51,6 +51,8 @@ var (
 		[]string{"entity_id", "application_id", "include_global"}}
 	opQueryRatings = operation{"queryRatings", "POST", "/entities/ratings/query", retrySafe, "Ratings.Query",
 		[]string{"application_id", "entity_type", "external_ids", "include_global"}}
+	opGetRatingAggregate = operation{"getRatingAggregate", "GET", "/entities/ratings/aggregate", retrySafe, "Ratings.Aggregate",
+		[]string{"application_id", "entity_type", "group_by"}}
 
 	opGetApplicationSettings = operation{"getApplicationSettings", "GET", "/applications/{application_id}/settings", retrySafe, "Settings.Get",
 		[]string{"application_id"}}
@@ -103,7 +105,7 @@ var (
 var operations = []operation{
 	opGetHealthLive, opGetHealthReady,
 	opListEntities, opUpsertEntity, opLookupEntity, opGetEntity, opUpdateEntity, opDeactivateEntity,
-	opGetEntityRating, opQueryRatings,
+	opGetEntityRating, opQueryRatings, opGetRatingAggregate,
 	opGetApplicationSettings, opPutApplicationSettings,
 	opListReviews, opCreateReview, opGetReview, opUpdateReview, opRemoveReview, opPublishReview,
 	opRejectReview, opHideReview, opGetReviewRevision, opApproveReviewRevision, opRejectReviewRevision,

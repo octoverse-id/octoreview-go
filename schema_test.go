@@ -24,6 +24,7 @@ var responseTypes = map[string]reflect.Type{
 	"deactivateEntity":       reflect.TypeOf(Entity{}),
 	"getEntityRating":        reflect.TypeOf(EntityRating{}),
 	"queryRatings":           reflect.TypeOf(BatchRating{}),
+	"getRatingAggregate":     reflect.TypeOf(RatingAggregate{}),
 	"getApplicationSettings": reflect.TypeOf(ApplicationSettings{}),
 	"putApplicationSettings": reflect.TypeOf(ApplicationSettings{}),
 	"listReviews":            reflect.TypeOf(Review{}),
@@ -174,6 +175,30 @@ func TestEveryResponseTypeMatchesItsSchema(t *testing.T) {
 	for id := range responseTypes {
 		if _, ok := operationByID(id); !ok {
 			t.Errorf("responseTypes names %s, which is not an operation", id)
+		}
+	}
+}
+
+// nestedTypes are component schemas inside a response, which the operation table does not reach.
+var nestedTypes = map[string]reflect.Type{
+	"RatingAggregateGroup": reflect.TypeOf(RatingAggregateGroup{}),
+}
+
+func TestNestedResponseTypesMatchTheirSchemas(t *testing.T) {
+	doc := loadJSON[responseDoc](t, "openapi.json")
+	for name, typ := range nestedTypes {
+		schema, ok := doc.Components.Schemas[name]
+		if !ok || len(schema.Properties) == 0 {
+			t.Errorf("%s is not a schema with properties in the vendored contract", name)
+			continue
+		}
+		fields := make([]string, 0, len(schema.Properties))
+		for field := range schema.Properties {
+			fields = append(fields, field)
+		}
+		sort.Strings(fields)
+		if got := jsonTags(typ); !reflect.DeepEqual(got, fields) {
+			t.Errorf("%s's fields differ from the contract schema:\n got  %v\n want %v", typ.Name(), got, fields)
 		}
 	}
 }

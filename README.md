@@ -9,6 +9,7 @@ go get github.com/octoverse-id/octoreview-go
 
 Dependency-free (`net/http` only), Go 1.24 or newer. `v0.1.0` works with the server's
 `1.2.0`, `1.0.0`, `1.0.0-rc.3` and `1.0.0-rc.4` ([`docs/versioning.md`](docs/versioning.md)).
+`Ratings.Aggregate` (unreleased) needs server `1.3.0` or newer.
 
 ## Usage
 
@@ -45,6 +46,76 @@ call options override them per call (`ForApplication`, `InNamespace`, `InGlobalS
 **Moderation.** `Reviews.Publish`, `Reviews.ApproveRevision` and `Media.Approve` take the review's
 `Version` and `MediaVersion` as the moderator saw them. A review that changed since then answers
 `octoreview.IsReviewChanged(err)`: reload it and show the new content.
+
+## Store ratings
+
+`Ratings.Aggregate` is the namespace rating aggregate: one summary over every entity of a
+namespace, such as a store's products (server 1.3.0 or newer; an older server's 404 says so). It
+needs a namespace, and one client serves every store when you pass the store per call:
+
+```go
+store := octoreview.InNamespace("store", storeID)
+products, err := client.Ratings.Aggregate(ctx, octoreview.AggregateRatingsParams{EntityType: "product"}, store)
+// products.RatingAverage: two decimals, or nil while the store has no published review
+split, err := client.Ratings.Aggregate(ctx, octoreview.AggregateRatingsParams{GroupBy: octoreview.GroupByEntityType}, store)
+// split.Groups: one per entity type, in codepoint order
+```
+
+Without a namespace (on the client or the call), or with `InGlobalScope`, it returns an error and
+sends nothing. Each published review weighs the same, so the average is not the mean of the
+products' averages. Inactive entities count, and global entities never do. Label
+`EntityType: "product"` as an average product rating; it is not a seller rating.
+
+Its cost grows with the store's entity count, so never fetch it once per page view. Instead,
+cache each answer for up to 60 seconds and revalidate with `WithIfNoneMatch`. Key the cache by
+everything that changes the answer:
+
+```go
+sum := sha256.Sum256([]byte(apiKey))
+fingerprint := hex.EncodeToString(sum[:8]) // never the key itself
+
+type cached struct {
+	at    time.Time
+	value *octoreview.RatingAggregate
+}
+
+var (
+	mu    sync.Mutex
+	cache = map[string]cached{}
+)
+
+func storeRating(ctx context.Context, storeID, entityType string) (*octoreview.RatingAggregate, error) {
+	// A JSON array: store ids may contain any delimiter. The last item is GroupBy (none here).
+	raw, _ := json.Marshal([]any{baseURL, fingerprint, tenantID, applicationID, "store", storeID, entityType, nil})
+	key := string(raw)
+	mu.Lock()
+	hit, ok := cache[key]
+	mu.Unlock()
+	if ok && time.Since(hit.at) < time.Minute {
+		return hit.value, nil
+	}
+	opts := []octoreview.CallOption{octoreview.InNamespace("store", storeID)}
+	if ok && hit.value.ETag != "" {
+		opts = append(opts, octoreview.WithIfNoneMatch(hit.value.ETag))
+	}
+	value, err := client.Ratings.Aggregate(ctx, octoreview.AggregateRatingsParams{EntityType: entityType}, opts...)
+	if ok && errors.Is(err, octoreview.ErrNotModified) {
+		value, err = hit.value, nil // unchanged: reuse the stored result
+	}
+	if err != nil {
+		return nil, err
+	}
+	mu.Lock()
+	cache[key] = cached{time.Now(), value}
+	mu.Unlock()
+	return value, nil
+}
+```
+
+A timed-out aggregate returns an `*APIError` with `CodeQueryTimeout` (503) after the usual
+retries; narrow it with `EntityType`. The server's
+[spec section 5.1](https://github.com/octoverse-id/octoreview/blob/main/docs/spec.md#51-entities)
+has the full rules.
 
 ## Uploads
 
@@ -123,7 +194,7 @@ honor `Retry-After` up to `WithRetry`'s bound (default 3 attempts, 30 s).
 <!-- retry-table:start -->
 | Retry class | Behavior | Methods |
 | --- | --- | --- |
-| `safe` | a read: retried on timeouts, 503 and 429, honoring Retry-After | `AuditLogs.List`, `Entities.Get`, `Entities.List`, `Entities.Lookup`, `Health.Live`, `Health.Ready`, `Media.List`, `Ratings.ForEntity`, `Ratings.Query`, `Reviews.GetRevision`, `Reviews.Get`, `Reviews.List`, `Settings.Get` |
+| `safe` | a read: retried on timeouts, 503 and 429, honoring Retry-After | `AuditLogs.List`, `Entities.Get`, `Entities.List`, `Entities.Lookup`, `Health.Live`, `Health.Ready`, `Media.List`, `Ratings.Aggregate`, `Ratings.ForEntity`, `Ratings.Query`, `Reviews.GetRevision`, `Reviews.Get`, `Reviews.List`, `Settings.Get` |
 | `idempotent` | repeats to the same state: retried like a read | `Authors.Erase`, `Entities.Deactivate`, `Entities.Update`, `Entities.Upsert`, `Media.Complete`, `Media.Delete`, `Media.Reject`, `Settings.Put` |
 | `keyed` | idempotent with its `ClientUploadID`, which the SDK fills in: retried like a read | `Media.CreateUpload` |
 | `unsafe` | never retried; after a lost response, read the resource to learn the outcome | `Media.Approve`, `Reviews.ApproveRevision`, `Reviews.Create`, `Reviews.Hide`, `Reviews.Publish`, `Reviews.RejectRevision`, `Reviews.Reject`, `Reviews.Remove`, `Reviews.Update` |
