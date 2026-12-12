@@ -30,7 +30,7 @@ vendor-contract: ## Refresh testdata/contract from the server (SERVER=<ref or ch
 # The server image the integration suite runs against: the latest server release
 # (release tags never move), or a published `sha-<commit>` of the server's main branch between
 # releases; named in docs/versioning.md and moved by a bump PR.
-SERVER_IMAGE ?= ghcr.io/octoverse-id/octoreview:1.2.0
+SERVER_IMAGE ?= ghcr.io/octoverse-id/octoreview:1.3.0
 
 integration: ## Run the quickstart and the integration suite against SERVER_IMAGE, with local and S3 media (needs Docker)
 	@./scripts/integration.sh $(SERVER_IMAGE) local

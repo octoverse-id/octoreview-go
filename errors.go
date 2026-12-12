@@ -47,6 +47,8 @@ const (
 	CodeStorageUnavailable         = "storage_unavailable"
 	CodeStorageCredentialsExpiring = "storage_credentials_expiring"
 	CodeTooManyCompletions         = "too_many_completions"
+	// CodeQueryTimeout (503, retryable): the server stopped a slow namespace rating aggregate.
+	CodeQueryTimeout = "query_timeout"
 )
 
 // errorCodes lists every constant above, for the contract gate.
@@ -61,7 +63,7 @@ var errorCodes = []string{
 	CodeCompleteInProgress, CodeUploadAlreadyCompleted, CodeUploadTokenExpired,
 	CodeMediaTokenExpired, CodeContentLengthRequired, CodeUploadTooLarge,
 	CodeUnsupportedMediaType, CodeRangeNotSatisfiable, CodeMediaRejected, CodeInternalError,
-	CodeStorageUnavailable, CodeStorageCredentialsExpiring, CodeTooManyCompletions,
+	CodeStorageUnavailable, CodeStorageCredentialsExpiring, CodeTooManyCompletions, CodeQueryTimeout,
 }
 
 // APIError is an error response from the server: the octoreview error envelope plus the HTTP

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -199,6 +200,34 @@ func (s *RatingsService) Query(ctx context.Context, params QueryRatingsParams, o
 		return nil, err
 	}
 	return ratings, nil
+}
+
+// GroupByEntityType splits a namespace rating aggregate by entity type, the only GroupBy value.
+const GroupByEntityType = "entity_type"
+
+// AggregateRatingsParams narrows a namespace rating aggregate. The zero value counts every entity
+// type in one summary.
+type AggregateRatingsParams struct {
+	// EntityType counts one entity type only.
+	EntityType string
+	// GroupBy is GroupByEntityType to add one summary per entity type in Groups.
+	GroupBy string
+}
+
+// Aggregate returns the namespace rating aggregate: one summary over every entity of the call's
+// namespace, such as a store's products. It needs octoreview server >= 1.3.0, and a namespace, on
+// the client ([WithNamespace]) or the call ([InNamespace]); without one it fails before sending
+// anything. Its cost grows with the namespace's entity count: cache each answer (up to 60 s) and
+// revalidate with [WithIfNoneMatch].
+func (s *RatingsService) Aggregate(ctx context.Context, params AggregateRatingsParams, opts ...CallOption) (*RatingAggregate, error) {
+	if params.GroupBy != "" && params.GroupBy != GroupByEntityType {
+		return nil, fmt.Errorf("octoreview: Ratings.Aggregate takes GroupBy %q only, not %q", GroupByEntityType, params.GroupBy)
+	}
+	q := query{}
+	q.str("entity_type", params.EntityType)
+	q.str("group_by", params.GroupBy)
+	return one(ctx, s.c, spec{op: opGetRatingAggregate, query: url.Values(q)}, s.c.config(opts),
+		func(r *RatingAggregate, m ResponseMeta) { r.ResponseMeta = m })
 }
 
 // Get returns the summary of {entityType, externalID} without knowing the entity id (the

@@ -48,6 +48,14 @@ var noNamespace = map[string]bool{
 	opPutApplicationSettings.ID: true, opEraseAuthor.ID: true,
 }
 
+// Operations the surface marks requires_namespace: they fail before the network without a
+// namespace, since the server would refuse them with a 400.
+var requiresNamespace = map[string]bool{opGetRatingAggregate.ID: true}
+
+// minimumServer is the first server release that has an operation, for the hint on the 404 an
+// older server answers.
+var minimumServer = map[string]string{opGetRatingAggregate.ID: "1.3.0"}
+
 // spec is one call of an operation.
 type spec struct {
 	op         operation
@@ -81,6 +89,9 @@ func (c *Client) application(cfg callConfig) string {
 func (c *Client) call(ctx context.Context, s spec, cfg callConfig) (ResponseMeta, error) {
 	if ctx == nil {
 		return ResponseMeta{}, errors.New("octoreview: nil context")
+	}
+	if ns := c.namespaceFor(cfg); requiresNamespace[s.op.ID] && (ns == nil || ns.Type == "" || ns.ID == "") {
+		return ResponseMeta{}, fmt.Errorf("octoreview: %s needs a namespace; set WithNamespace on the client or pass InNamespace per call", s.op.GoMethod)
 	}
 	endpoint, err := c.endpoint(s, cfg)
 	if err != nil {
@@ -146,6 +157,7 @@ func (c *Client) attempt(ctx context.Context, s spec, cfg callConfig, endpoint *
 		return meta, -1, decodeEnvelope(raw, s)
 	}
 	apiErr := parseError(resp, raw)
+	olderServer(s.op, apiErr)
 	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests ||
 		retriedConflicts[s.op.ID][apiErr.Code] {
 		wait := time.Duration(apiErr.RetryAfter) * time.Second
@@ -193,6 +205,18 @@ func (c *Client) endpoint(s spec, cfg callConfig) (*url.URL, error) {
 	return endpoint, nil
 }
 
+// namespaceFor resolves a call's namespace: the call's, else the client's default; nil in the
+// global scope.
+func (c *Client) namespaceFor(cfg callConfig) *namespace {
+	switch {
+	case cfg.global:
+		return nil
+	case cfg.namespace != nil:
+		return cfg.namespace
+	}
+	return c.namespace
+}
+
 func (c *Client) setHeaders(req *http.Request, s spec, cfg callConfig, hasBody bool) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.userAgent)
@@ -207,17 +231,9 @@ func (c *Client) setHeaders(req *http.Request, s spec, cfg callConfig, hasBody b
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("X-Tenant-ID", c.tenantID)
-	if !noNamespace[s.op.ID] {
-		ns := c.namespace
-		if cfg.global {
-			ns = nil
-		} else if cfg.namespace != nil {
-			ns = cfg.namespace
-		}
-		if ns != nil {
-			req.Header.Set("X-Namespace-Type", ns.Type)
-			req.Header.Set("X-Namespace-ID", ns.ID)
-		}
+	if ns := c.namespaceFor(cfg); ns != nil && !noNamespace[s.op.ID] {
+		req.Header.Set("X-Namespace-Type", ns.Type)
+		req.Header.Set("X-Namespace-ID", ns.ID)
 	}
 	// X-Actor-ID goes on writes only. queryRatings is a POST but a read (retry class safe), and
 	// the contract does not declare the header there.
@@ -254,6 +270,15 @@ func decodeEnvelope(raw []byte, s spec) error {
 		*s.pagination = *env.Pagination
 	}
 	return nil
+}
+
+// olderServer adds a hint to a 404 that only a server older than the operation answers: the route
+// itself is missing (a route-level not_found without details, or a DEBUG server's HTML page). A
+// 404 with details is about a resource and keeps its message.
+func olderServer(op operation, apiErr *APIError) {
+	if minimum := minimumServer[op.ID]; minimum != "" && apiErr.Status == http.StatusNotFound && len(apiErr.Details) == 0 {
+		apiErr.Message += "; " + op.ID + " needs octoreview server >= " + minimum + "; this server has no such route"
+	}
 }
 
 func parseError(resp *http.Response, raw []byte) *APIError {

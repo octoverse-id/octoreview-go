@@ -201,6 +201,21 @@
    "retry": "safe"
   },
   {
+   "go": "Ratings.Aggregate",
+   "js": "ratings.aggregate",
+   "operation": "getRatingAggregate",
+   "optional": [
+    "entity_type",
+    "group_by"
+   ],
+   "php": "ratings()->aggregate",
+   "required": [
+    "application_id"
+   ],
+   "requires_namespace": true,
+   "retry": "safe"
+  },
+  {
    "go": "Settings.Get",
    "js": "settings.get",
    "operation": "getApplicationSettings",
