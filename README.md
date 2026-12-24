@@ -136,6 +136,10 @@ the same URL until it expires, and a terminal failure deletes the pending media.
 `UploadExpiresAt`, request ids and, for a failed PUT, the storage provider's code and a fix;
 never the signed URL.
 
+The server publishes the bytes you send, so a phone photo keeps its GPS position. Strip it first,
+for example by decoding and re-encoding the photo with `image/jpeg` (apply its EXIF orientation
+before you do).
+
 Browsers can upload directly: create the intent with `Media.CreateUpload` on your server, hand
 `upload.url` and `upload.headers` to the browser, then call `Media.Complete`.
 

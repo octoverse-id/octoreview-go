@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- An id of `.` or `..` returns an error and sends nothing. Behind a proxy that resolves path steps,
+  `Media.Reject(ctx, reviewID, "..", ...)` rejected the review.
+
+### Added
+
+- The README says that uploaded photos keep their GPS position, and how to strip it.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
