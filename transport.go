@@ -180,6 +180,11 @@ func (c *Client) endpoint(s spec, cfg callConfig) (*url.URL, error) {
 		if value == "" {
 			return nil, fmt.Errorf("octoreview: %s needs %s", s.op.ID, path[start+1:end])
 		}
+		if value == "." || value == ".." {
+			// PathEscape leaves dots alone, and a proxy that cleans paths resolves them as steps:
+			// reviews/{id}/media/../reject would reject the whole review.
+			return nil, fmt.Errorf("octoreview: %s: %s cannot be %q", s.op.ID, path[start+1:end], value)
+		}
 		path = path[:start] + url.PathEscape(value) + path[end+1:]
 	}
 	if strings.Contains(path, "{") {

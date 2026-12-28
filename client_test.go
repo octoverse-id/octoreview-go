@@ -368,6 +368,27 @@ func TestRatingAggregateReadsANamespace(t *testing.T) {
 	}
 }
 
+// A proxy, or any client that cleans paths, resolves a dot segment: rejecting media ".." would
+// reject the whole review.
+func TestDotSegmentsAreRefusedAsIDs(t *testing.T) {
+	s := &script{}
+	c, _ := newTestClient(t, s)
+	ctx := context.Background()
+	for want, call := range map[string]func() error{
+		`media_id cannot be ".."`:       func() error { _, err := c.Media.Reject(ctx, "r-1", "..", ModerationParams{}); return err },
+		`review_id cannot be ".."`:      func() error { _, err := c.Media.Delete(ctx, "..", "m-1"); return err },
+		`entity_id cannot be "."`:       func() error { _, err := c.Entities.Get(ctx, "."); return err },
+		`application_id cannot be ".."`: func() error { _, err := c.Settings.Get(ctx, ".."); return err },
+	} {
+		if err := call(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %s, got %v", want, err)
+		}
+	}
+	if len(s.reqs) != 0 {
+		t.Fatalf("%d requests were sent", len(s.reqs))
+	}
+}
+
 func TestRatingAggregateNeedsANamespace(t *testing.T) {
 	s := &script{steps: []func(*http.Request) (*http.Response, error){answer(200, aggregateBody)}}
 	ctx := context.Background()
